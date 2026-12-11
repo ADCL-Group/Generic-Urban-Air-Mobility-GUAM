@@ -8,7 +8,7 @@ function Out = setupAutonCtrl(SimIn)
 % Maximum sink rate
 % PX4 Parameter: FW_T_SINK_MAX
 % PX4 Default: 5 m/s
-Out.FW.TECS.max_sink_rate = 5 * SimIn.Units.m;
+Out.FW.TECS.max_sink_rate = 8 * SimIn.Units.m;
 
 % Minimum sink rate
 % PX4 Parameter: FW_T_SINK_MIN
@@ -18,7 +18,7 @@ Out.FW.TECS.min_sink_rate = 2 * SimIn.Units.m;
 % Maximum climb rate
 % PX4 Parameter: FW_T_CLMB_MAX
 % PX4 Default: 5 m/s
-Out.FW.TECS.climb_rate = 5 * SimIn.Units.m;
+Out.FW.TECS.climb_rate = 8 * SimIn.Units.m;
 
 % Fast descend mode
 % PX4 internal TECS flag
@@ -65,7 +65,7 @@ Out.FW.TECS.min_pitch = -15 * SimIn.Units.deg;
 % Throttle dynamics
 
 Out.FW.TECS.throttle_max = 1;
-Out.FW.TECS.throttle_min = 0;
+Out.FW.TECS.throttle_min = 0.1;
 
 % Throttle damping
 % PX4 Parameter: FW_T_THR_DAMPING
@@ -101,7 +101,7 @@ Out.FW.L1.lookahead_time = 5;
 Out.FW.L1.min_hover = 20 * SimIn.Units.ft;
 
 % Maximum commanded bank angle
-Out.FW.L1.max_bank = 28.5 * SimIn.Units.deg;
+Out.FW.L1.max_bank = 40 * SimIn.Units.deg;
 
 % ------------------------------------------------------------
 % Hover (Multicopter)
