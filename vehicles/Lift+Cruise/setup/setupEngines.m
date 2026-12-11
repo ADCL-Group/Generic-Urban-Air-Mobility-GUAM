@@ -8,7 +8,7 @@ nENG = SimIn.numEngines;
 wn   = 4*pi; % rad/s
 freq = wn / (2*pi); % Hz
 zeta = 0.7;
-rl   = 100.0; % rad/s
+rl   = 2100.0; % rad/s
 if SimIn.fmType==ForceMomentEnum.SFunction % Sfunction enumeration
 %     RotorLim  = [-0.001;  350.0]; % Rotor limits (rad/s)
 %     PropLim  =  [-0.001;  350.0]; % Propeller limits (rad/s)

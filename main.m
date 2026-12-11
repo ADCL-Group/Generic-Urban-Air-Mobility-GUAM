@@ -4,7 +4,6 @@ clc; close all; clearvars;
 addpath('./Exec_Scripts/');
 if ~exist("userStruct",'var')
     addpath('./Bez_Functions/');
-    addpath('./AeronomieFiles/')
 end
 
 %% sim parameters
@@ -21,7 +20,7 @@ userStruct.variants.turbType = 1; % 1=Off, 2=Light, 3=Moderate, 4=Severe
 
 userStruct.switches.AeroPropDeriv = 1; % 1 or 0
 
-userStruct.vehID = 0; % 0=GUAM, 1=HERO
+userStruct.vehID = 0; % 0=GUAM, 1=HERO, 2=DJIF330
 
 %% initial conditions
 % target = struct('tas', 0, 'gndtrack', 0,'stopTime', 30);
@@ -55,9 +54,16 @@ userStruct.trajFile = ''; % Delete user specified PW Bezier file
 simSetup;
 open(model);
 
+SimIn.IC.LatGeod = 28.40822*SimIn.Units.deg;
+SimIn.IC.Lon = -81.29685*SimIn.Units.deg;
+SimPar.Value.EOM.Pos_bii(3) = -100;
+SimIn.IC.GrndAltMSL = 79.2; % MCO is at 96ft MSL
+SimPar.Value.IC.GrndAltMSL = SimIn.IC.GrndAltMSL;
+N_ft = geoidheight(rad2deg(SimIn.IC.LatGeod), mod(rad2deg(SimIn.IC.Lon),360), 'EGM96') * SimIn.Units.m;
+SimIn.IC.hRef = -(SimIn.IC.GrndAltMSL + N_ft); % Z-axis positive down
+
 setupSFunction(SimIn,model);
 SimIn.stopTime = 1000;
-vtol_battery_init;
 runFiles;
 open(model);
 

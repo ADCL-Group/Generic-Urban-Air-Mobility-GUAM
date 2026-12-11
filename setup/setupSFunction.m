@@ -10,17 +10,23 @@ function setupSFunction(SimIn, model, copyHeaders)
     
     isGUAM = any(SimIn.vehID == [0 -1]);
     isHERO = (SimIn.vehID == 1);
+    isDJIF330 = (SimIn.vehID == 2);
     
     % Get s-function name and decide to compile
     if isGUAM && abs(scale - 1.0) < tol
-        sfuncName = 'LpC_wrapper_sfunc';
-        %sfuncName = 'LpC_wrapper_sfunc_new';%windows.
+        % sfuncName = 'LpC_wrapper_sfunc';
+        sfuncName = 'LpC_wrapper_sfunc_new';%windows.
         compileNeeded = false;
     elseif isGUAM
         sfuncName = 'LpC_Scaled_wrapper_sfunc';
         compileNeeded = true;
     elseif isHERO
         sfuncName = 'LpC_Hero_wrapper_sfunc';
+        outdir = fullfile(pwd,'vehicles','Lift+Cruise','obj');
+        mexPath = fullfile(outdir, [sfuncName '.' mexext]);
+        compileNeeded = ~isfile(mexPath);
+    elseif isDJIF330
+        sfuncName = 'DJI_F330_wrapper_sfunc';
         outdir = fullfile(pwd,'vehicles','Lift+Cruise','obj');
         mexPath = fullfile(outdir, [sfuncName '.' mexext]);
         compileNeeded = ~isfile(mexPath);

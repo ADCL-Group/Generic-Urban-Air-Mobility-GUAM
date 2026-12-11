@@ -1,5 +1,5 @@
 function scale_prop_coef_15x55MR(scaling_factor)
-    % Propeller data taken from the UIUC propeller data base
+    % APC analytically generated performance data
 
     funcDir = fileparts(mfilename('fullpath'));
     

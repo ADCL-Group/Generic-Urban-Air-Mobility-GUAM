@@ -26,6 +26,14 @@ function [vehicle, CtrlTrim] = build_vehicle(SimIn)
             CtrlTrim.V_hover_enter = 15;
             CtrlTrim.V_cruise_exit = 30;
             CtrlTrim.V_cruise_enter= 36;
+        case 2
+            vehicle = build_DJIF330();
+            CtrlTrim.trim_vel = [0:1:5, 6:2:18, 20:2:30];
+            CtrlTrim.V_TRC  = 3;  
+            CtrlTrim.V_hover_exit  = 999;
+            CtrlTrim.V_hover_enter = 999;
+            CtrlTrim.V_cruise_exit = 999;
+            CtrlTrim.V_cruise_enter= 999;
         otherwise
             vehicle = build_Lift_plus_Cruise(buildScale);
             speedScale = sqrt(buildScale);

@@ -11,6 +11,8 @@ switch vehID
         vehTag = 'GUAM';
     case 1
         vehTag = 'HERO';
+    case 2
+        vehTag = 'DJIF330';
     otherwise
         vehTag = sprintf('VEH%d', SimIn.vehID);
 end
@@ -71,39 +73,65 @@ d2r = pi/180;
 
 Ns   = SimIn.numSurfaces - 1;
 Np   = SimIn.numEngines;
-Npl = int32((Np-1)/2);
 Num_FreeVars  = 5 + Ns + Np;
 
-% Bounds for strip theory
-%       th      phi     p       q       r    flp     ail     elv     rud   rl      rt      pp
-LB = [-5*d2r        -60*d2r     -2*pi       -2*pi       -2*pi,  -30*d2r      -30*d2r     -30*d2r     -30*d2r,  zeros(1,Npl)   zeros(1,Npl)  0.0];
-UB = [ 15*d2r       60*d2r      2*pi        2*pi        2*pi,  30*d2r       30*d2r      30*d2r      30*d2r,  repmat(LPC.Prop{1}.max_rpm,1,Npl)*2*pi/60  repmat(LPC.Prop{1}.max_rpm,1,Npl)*2*pi/60    LPC.Prop{end}.max_rpm*2*pi/60 ];
+hasPusher = (mod(Np, 2) == 1) && (Np > 1);
+if hasPusher
+    N_lift = Np - 1;
+else
+    N_lift = Np;
+end
+Npl = int32(N_lift / 2);
 
-xoVert = (UB(Num_FreeVars-(Np-1):Num_FreeVars-1)-LB(Num_FreeVars-(Np-1):Num_FreeVars-1))/2;
-xoPp = (UB(end)-LB(end))/2;
+% Bounds for strip theory
+% th, phi, p, q, r
+LB_motion = [-5*d2r, -60*d2r, -2*pi, -2*pi, -2*pi];
+UB_motion = [ 15*d2r, 60*d2r,  2*pi,  2*pi,  2*pi];
+% flp, ail, elv, rud
+LB_surf   = repmat(-30*d2r, 1, Ns);
+UB_surf   = repmat( 30*d2r, 1, Ns);
+LB_prop   = zeros(1, Np);
+UB_prop   = zeros(1, Np);
+
+for ip = 1:Np
+    UB_prop(ip) = LPC.Prop{ip}.max_rpm * 2*pi/60;
+end
+
+LB = [LB_motion, LB_surf, LB_prop];
+UB = [UB_motion, UB_surf, UB_prop];
+
+xoVert = (UB(5+Ns+1 : 5+Ns+N_lift) - LB(5+Ns+1 : 5+Ns+N_lift)) / 2;
+if hasPusher
+    xoPp = (UB(end) - LB(end)) / 2;
+else
+    xoPp = [];
+end
 
 % Preallocate
 XEQ     = nan(numel(UH), Num_FreeVars+3, numel(WH), numel(R));
 XEQ_All = XEQ;
 
-% Set quadratic cost component Q
-q_theta = 1; % pitch angle
-q_phi   = 1 ; % roll angle 
-q_p     = 1 ; % roll rate
-q_q     = 1 ; % pitch rate
-q_r     = 1 ; % yaw rate
-q_del_f = 1; % flap deflection
-q_del_a = 1 ; % aileron deflection
-q_del_e = 1; % elevator deflection
-q_del_r = 1 ; % rudder deflection
-q_om_l  = 1*ones(1,Npl); % leading edge prop speed
-q_om_t  = 1*ones(1,Npl); % trailing edge prop speed
-q_om_p  = 1; % pusher prop speed
+% Default quadratic cost weighting matrix Q
+Q_default = diag([ones(1, 5+Ns), ones(1, Np)]);
 
-if Np == 9
-    base = [1 0 1 0];
-elseif Np == 5
-    base = [1 1];
+if hasPusher
+    if N_lift == 8
+        base = [1 0 1 0];
+    elseif N_lift == 4
+        base = [1 1];
+    else
+        base = ones(1, Npl);
+    end
+    gang_lift = [ones(ceil(double(Npl)/2),1); 2*ones(floor(double(Npl)/2),1); ...
+                 3*ones(ceil(double(Npl)/2),1); 4*ones(floor(double(Npl)/2),1)];
+    if length(gang_lift) < N_lift
+        gang_lift = [gang_lift; zeros(N_lift - length(gang_lift), 1)];
+    elseif length(gang_lift) > N_lift
+        gang_lift = gang_lift(1:N_lift);
+    end
+    gang_default = [zeros(5+Ns,1); gang_lift; 0];
+else
+    gang_default = zeros(Num_FreeVars, 1);
 end
 
 % Loop through trim points
@@ -115,62 +143,75 @@ for ii = 1:numel(R)
             count = count + 1;
             fprintf('Trimming point %d/%d  (UH = %.1f ft/s, WH = %.1f, R = %g)\n', ...
                 count, numPts, UH(jj), WH(kk), R(ii));
-            % Select trim condition based on UH
-            if UH(jj) <= trans_start
-                % Hover case 7
-                X0_hover = [-2*d2r; 0; 0; 0; 0; -25*d2r; 0; 0; 0; xoVert(1:Npl)'; xoVert(Npl+1:end)'; 0.0];
-                FreeVar_hover = boolean([1 1 0 0 0 1 1 1 1 base base 1]);
-                offset_x0_hover = zeros(Num_FreeVars,1);
-                offset_x0_hover(1) = UH(jj)/trans_start * 6*d2r;
-                offset_x0_hover(6) = (1 - UH(jj)/trans_start) * -25*d2r;
-                offset_x0_hover(Num_FreeVars-Np+1:Num_FreeVars-1) = xoVert(1);
-                scale_hover = ([1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r ones(1,Np)]' ./ (UB - LB)');
-                gang_hover  = [zeros(5+Ns,1); ones(Npl/2,1); 2*ones(Npl/2,1); 3*ones(Npl/2,1); 4*ones(Npl/2,1); 0];
-                Q_hover = diag([q_theta q_phi q_p q_q q_r q_del_f q_del_a q_del_e q_del_r q_om_l q_om_t q_om_p]);
 
-                FreeVar         = FreeVar_hover;
-                offset          = offset_x0_hover;
-                x0              = X0_hover(FreeVar);
-                X0              = X0_hover;
-                scale           = scale_hover;
-                gang            = gang_hover;
-                Q               = Q_hover;
-            elseif UH(jj) <= trans_end
-                % Transition case 7
-                X0_trans = [6*d2r; 0; 0; 0; 0; 0; 0; 0; 0; xoVert(1:Npl)'; xoVert(Npl+1:end)'; xoPp];
-                FreeVar_trans = boolean([1 0 0 0 0 0 1 1 1 base base 1]);
-                offset_x0_trans = zeros(Num_FreeVars,1);
-                offset_x0_trans(1) = 6*d2r + UH(jj)/trans_end * 1.8*d2r;
-                if UH(jj) > (trans_end - 10*speedScale) % Change by % of vel
-                    offset_x0_trans(Num_FreeVars-Np+1:Num_FreeVars-1) = xoVert(1)*(trans_end - UH(jj))*speedScale/10;
-                end
-                scale_trans = ([1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r ones(1,Np)]' ./ (UB - LB)');
-                gang_trans = [zeros(5+Ns,1); ones(Npl/2,1); 2*ones(Npl/2,1); 3*ones(Npl/2,1); 4*ones(Npl/2,1); 0];
-                Q_trans = diag([q_theta q_phi q_p q_q q_r q_del_f q_del_a q_del_e q_del_r q_om_l q_om_t q_om_p]);
-
-                FreeVar             = FreeVar_trans;
-                offset              = offset_x0_trans;
-                x0                  = X0_trans(FreeVar);
-                X0                  = X0_trans;
-                scale               = scale_trans;
-                gang                = gang_trans;
-                Q                   = Q_trans;
+            if ~hasPusher
+                % Pure multirotor / Quadcopter (all rotors remain active across all speeds)
+                pitch_est = -min(20*d2r, max(-20*d2r, (UH(jj)/50)^2 * 10*d2r));
+                X0      = [pitch_est; 0; 0; 0; 0; zeros(Ns,1); xoVert(:)];
+                FreeVar = boolean([1 1 0 0 0, ones(1,Ns), ones(1,Np)]);
+                offset  = zeros(Num_FreeVars,1);
+                scale   = ([repmat(1/d2r, 1, 5+Ns), ones(1, Np)]' ./ (UB - LB)');
+                gang    = gang_default;
+                Q       = Q_default;
+                x0      = X0(FreeVar);
             else
-                % Cruise case 7
-                X0_cruise = [8*d2r; 0; 0; 0; 0; 0; 0; 0; 0; zeros(Npl,1);    zeros(Npl,1);     xoPp];
-                FreeVar_cruise = boolean([1 1 0 0 0 0 1 1 1 zeros(1,Npl) zeros(1,Npl) 1]);
-                offset_x0_cruise = zeros(Num_FreeVars,1);
-                scale_cruise = ([1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r 1/d2r ones(1,Np)]' ./ (UB - LB)');
-                gang_cruise = zeros(Num_FreeVars,1);
-                Q_cruise = diag([q_theta q_phi q_p q_q q_r q_del_f q_del_a q_del_e q_del_r q_om_l q_om_t q_om_p]);
-
-                FreeVar             = FreeVar_cruise;
-                offset              = offset_x0_cruise;
-                x0                  = X0_cruise(FreeVar);
-                X0                  = X0_cruise;
-                scale               = scale_cruise;
-                gang                = gang_cruise;
-                Q                   = Q_cruise;
+                % Select trim condition based on UH
+                if UH(jj) <= trans_start
+                    % Hover case 7
+                    X0_hover = [-2*d2r; 0; 0; 0; 0; -25*d2r; zeros(Ns-1,1); xoVert(:); 0.0];
+                    FreeVar_hover = boolean([1 1 0 0 0 ones(1,Ns) base base 1]);
+                    offset_x0_hover = zeros(Num_FreeVars,1);
+                    offset_x0_hover(1) = UH(jj)/trans_start * 6*d2r;
+                    offset_x0_hover(6) = (1 - UH(jj)/trans_start) * -25*d2r;
+                    offset_x0_hover(Num_FreeVars-Np+1:Num_FreeVars-1) = xoVert(1);
+                    scale_hover = ([repmat(1/d2r, 1, 5+Ns), ones(1, Np)]' ./ (UB - LB)');
+                    gang_hover  = gang_default;
+                    Q_hover = Q_default;
+    
+                    FreeVar         = FreeVar_hover;
+                    offset          = offset_x0_hover;
+                    x0              = X0_hover(FreeVar);
+                    X0              = X0_hover;
+                    scale           = scale_hover;
+                    gang            = gang_hover;
+                    Q               = Q_hover;
+                elseif UH(jj) <= trans_end
+                    % Transition case 7
+                    X0_trans = [6*d2r; 0; 0; 0; 0; zeros(Ns,1); xoVert(:); xoPp];
+                    FreeVar_trans = boolean([1 0 0 0 0 ones(1,Ns) base base 1]);
+                    offset_x0_trans = zeros(Num_FreeVars,1);
+                    offset_x0_trans(1) = 6*d2r + UH(jj)/trans_end * 1.8*d2r;
+                    if UH(jj) > (trans_end - 10*speedScale) % Change by % of vel
+                        offset_x0_trans(Num_FreeVars-Np+1:Num_FreeVars-1) = xoVert(1)*(trans_end - UH(jj))*speedScale/10;
+                    end
+                    scale_trans = ([repmat(1/d2r, 1, 5+Ns), ones(1, Np)]' ./ (UB - LB)');
+                    gang_trans = gang_default;
+                    Q_trans = Q_default;
+    
+                    FreeVar             = FreeVar_trans;
+                    offset              = offset_x0_trans;
+                    x0                  = X0_trans(FreeVar);
+                    X0                  = X0_trans;
+                    scale               = scale_trans;
+                    gang                = gang_trans;
+                    Q                   = Q_trans;
+                else
+                    % Cruise case 7
+                    X0_cruise = [8*d2r; 0; 0; 0; 0; zeros(Ns,1); zeros(N_lift,1); xoPp];
+                    FreeVar_cruise = boolean([1 1 0 0 0, ones(1,Ns), zeros(1,N_lift), 1]);
+                    offset_x0_cruise = zeros(Num_FreeVars,1);
+                    scale_cruise = ([repmat(1/d2r, 1, 5+Ns), ones(1, Np)]' ./ (UB - LB)');
+                    gang_cruise = zeros(Num_FreeVars,1);
+                    Q_cruise = Q_default;
+    
+                    FreeVar             = FreeVar_cruise;
+                    offset              = offset_x0_cruise;
+                    x0                  = X0_cruise(FreeVar);
+                    X0                  = X0_cruise;
+                    scale               = scale_cruise;
+                    gang                = gang_cruise;
+                    Q                   = Q_cruise;
+                end
             end
 
             % RHB = Rx(x0(2)) * Ry(x0(1));

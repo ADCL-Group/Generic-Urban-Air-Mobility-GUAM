@@ -4,7 +4,9 @@ if any(SimIn.vehID == [0 -1])
     vehModel = 'GUAM';
 elseif SimIn.vehID == 1
     vehModel = 'HERO';
-% elseif SimIn.vehID == 2
+elseif SimIn.vehID == 2
+    vehModel = 'DJIF330';
+% elseif SimIn.vehID == 3
 %     vehModel = 'SKYWALKER';
 else
     error('Unknown vehID: %d', SimIn.vehID);
@@ -153,6 +155,95 @@ elseif strcmp(vehModel,'HERO')
     % axial thrust direction unit vector (to match S-function calculations)
     Model.p_T_e=Model.Prop_rot_axis_e;
 
+elseif strcmp(vehModel,'DJIF330')
+    % DJI F330 Quadcopter
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    % Assumptions:
+    %   - Mass, CG, and inertia extracted from OpenVSP DJI_MassProps.txt
+    %   - 4 Rotors (8x4.5 propellers) mounted in Quad-X layout
+    %   - Units converted to English System (slug, ft, s)
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    
+    % Unit conversions
+    kg_to_slug      = 0.0685218;
+    m_to_ft         = 3.28084;
+    kgm2_to_slugft2 = 0.737562;
+    
+    % Mass properties
+    % Total mass [slug] (1.180 kg)
+    Model.mass = 1.180000 * kg_to_slug; % ~0.080856 slug
+    
+    % Vehicle CG [ft] - cm_b
+    Model.cm_b = [-1.271186e-04, 0.0, -1.542373e-02] * m_to_ft;
+    
+    % Moment of Inertia Tensor [slug-ft^2] (including Ixz product of inertia)
+    Ixx = 6.788763e-03 * kgm2_to_slugft2;
+    Iyy = 7.637569e-03 * kgm2_to_slugft2;
+    Izz = 1.078776e-02 * kgm2_to_slugft2;
+    Ixz = 3.721864e-04 * kgm2_to_slugft2;
+    
+    Model.I = [ Ixx,   0, -Ixz;
+                  0, Iyy,    0;
+               -Ixz,   0,  Izz ];
+    
+    % Geometry properties
+    % Parasite drag reference area [ft^2]
+    Model.S = 0.0350 * (m_to_ft^2); 
+    % Reference chord / length scale [ft]
+    Model.cbar = 0.330 * m_to_ft; 
+    % Arm span / characteristic length [ft]
+    Model.b = 0.330 * m_to_ft; 
+    
+    % Propeller locations [ft] (3x4 matrix for 4 rotors: [FR, RL, FL, RR])
+    % Transformed from meters [±0.12m, ±0.12m, +0.02m]
+    Model.Prop_location = ...
+          [  0.1200, -0.1200,  0.1200, -0.1200;
+             0.1200, -0.1200, -0.1200,  0.1200;
+             0.0200,  0.0200,  0.0200,  0.0200 ] * m_to_ft;
+             
+    % Propeller diameter [ft] (8 inches = 0.2032 m)
+    Model.Prop_D = (8/12) * ones(1,4); 
+    
+    % Propeller spin direction (CW=-1, CCW=+1)
+    % [Front-Right (CW), Rear-Left (CCW), Front-Left (CCW), Rear-Right (CW)]
+    Model.prop_spin = [-1, +1, +1, -1];
+    
+    % Propeller rotational moment of inertia [slug-ft^2] (~9g 8x4.5 prop)
+    Model.Ip = 2.28e-5 * ones(1,4); 
+    
+    % Propeller orientation angles (roll-pitch-yaw) [deg]
+    % -90 deg pitch rotates the thrust axis straight UP along -Z body axis
+    Model.Prop_angles = [  0,   0,   0,   0;
+                         -90, -90, -90, -90;
+                           0,   0,   0,   0 ];
+                       
+    % Set engine count for the loop
+    SimIn.numEngines = 4;
+    
+    % Unit vector of rotation axis and hub rotation matrix
+    Model.Prop_rot_axis_e = zeros(3, SimIn.numEngines);
+    Model.Prop_R_BH       = zeros(3, 3, SimIn.numEngines);
+    
+    for ii = 1:SimIn.numEngines
+        % Orientation angles [rad]
+        phi   = Model.Prop_angles(1,ii) * pi/180;
+        theta = Model.Prop_angles(2,ii) * pi/180;
+        psi   = Model.Prop_angles(3,ii) * pi/180;
+        
+        % Rotation matrix from body frame to hub frame
+        R_HB = [ cos(psi)*cos(theta), cos(psi)*sin(phi)*sin(theta) - cos(phi)*sin(psi), sin(phi)*sin(psi) + cos(phi)*cos(psi)*sin(theta);
+                 cos(theta)*sin(psi), cos(phi)*cos(psi) + sin(phi)*sin(psi)*sin(theta), cos(phi)*sin(psi)*sin(theta) - cos(psi)*sin(phi);
+                         -sin(theta),                              cos(theta)*sin(phi),                              cos(phi)*cos(theta)];
+                             
+        % Propeller axis rotation matrix from hub frame to body frame       
+        Model.Prop_R_BH(:,:,ii) = R_HB';
+        
+        % Unit vector of the propeller axis of rotation         
+        Model.Prop_rot_axis_e(:,ii) = R_HB' * [1; 0; 0];
+    end
+    
+    % Axial thrust direction unit vector
+    Model.p_T_e = Model.Prop_rot_axis_e;
 end
 
 
